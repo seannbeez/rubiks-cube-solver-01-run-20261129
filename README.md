@@ -1,4 +1,4 @@
-# Rubik's Cube solver v1
+# Rubik's Cube solver v2
 
 [![make.fun](https://make.fun/badge/rubiks-cube-solver-01-run-20261129.svg)](https://make.fun/c/rubiks-cube-solver-01-run-20261129)
 [![rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/seannbeez/rubiks-cube-solver-01-run-20261129/rank.svg)](https://make.fun/c/rubiks-cube-solver-01-run-20261129)
@@ -20,7 +20,11 @@ as shortly as it can inside a fixed search budget.
 3. **Verify everything.** Every candidate solution is replayed on the
    original cube and accepted only if it leaves the cube solved. A final
    pass merges adjacent same-face moves (e.g. `U U'` cancels).
-4. **Deterministic.** All search budgets are node counts, never wall-clock
+4. **Inverse state.** The same search is also run on the inverse position
+   (from the banked fallback, applied to a solved cube) with a fixed budget
+   of 4,000,000 search nodes per frame; each hit is mapped back through the
+   inverse sequence. The shortest verified answer across both states wins.
+5. **Deterministic.** All search budgets are node counts, never wall-clock
    time; no randomness, no network, no clock reads. Two runs on the same
    set write byte-identical answers.
 
@@ -34,5 +38,7 @@ as shortly as it can inside a fixed search budget.
 
 ## Local results (kit's own scorer, practice set)
 
-See `../rubiks-cube-solver-01-run-20261129-v1-notes/` for the rubric matrix
-and the validation report. House baseline on the same practice set: 564,967.
+v2 (inverse state, 4M nodes/axis): practice **724,172** (held-out 745,916),
+vs v1 706,888 and house baseline 564,967. See
+`../rubiks-cube-solver-01-run-20261129-v1-notes/` for the rubric matrix,
+the v2 plan and the v2 build report.
