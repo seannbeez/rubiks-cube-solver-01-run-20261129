@@ -1,4 +1,4 @@
-# Rubik's Cube solver v2
+# Rubik's Cube solver v3
 
 [![make.fun](https://make.fun/badge/rubiks-cube-solver-01-run-20261129.svg)](https://make.fun/c/rubiks-cube-solver-01-run-20261129)
 [![rank](https://make.fun/badge/rubiks-cube-solver-01-run-20261129/seannbeez/rubiks-cube-solver-01-run-20261129/rank.svg)](https://make.fun/c/rubiks-cube-solver-01-run-20261129)
@@ -22,9 +22,13 @@ as shortly as it can inside a fixed search budget.
    pass merges adjacent same-face moves (e.g. `U U'` cancels).
 4. **Inverse state.** The same search is also run on the inverse position
    (from the banked fallback, applied to a solved cube) with a fixed budget
-   of 4,000,000 search nodes per frame; each hit is mapped back through the
+   of 8,000,000 search nodes per frame; each hit is mapped back through the
    inverse sequence. The shortest verified answer across both states wins.
-5. **Deterministic.** All search budgets are node counts, never wall-clock
+5. **Adaptive tail.** A cube still at 20 moves after the steps above gets
+   one extra inverse search per axis at 20,000,000 nodes, stopping at the
+   first axis that yields a 19-move solution (first hit, maxLength 19).
+   Cubes that already improved cost nothing extra.
+6. **Deterministic.** All search budgets are node counts, never wall-clock
    time; no randomness, no network, no clock reads. Two runs on the same
    set write byte-identical answers.
 
@@ -38,7 +42,7 @@ as shortly as it can inside a fixed search budget.
 
 ## Local results (kit's own scorer, practice set)
 
-v2 (inverse state, 4M nodes/axis): practice **724,172** (held-out 745,916),
-vs v1 706,888 and house baseline 564,967. See
-`../rubiks-cube-solver-01-run-20261129-v1-notes/` for the rubric matrix,
-the v2 plan and the v2 build report.
+v3 (inverse state 8M nodes/axis + adaptive tail): practice **732,642**
+(held-out 767,151), vs v2 724,172, v1 706,888 and house baseline 564,967.
+See `../rubiks-cube-solver-01-run-20261129-v1-notes/` for the rubric matrix,
+the v3 research and the v3 build report.
