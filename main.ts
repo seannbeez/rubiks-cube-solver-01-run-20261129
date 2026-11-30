@@ -1,4 +1,4 @@
-// Rubik's Cube solver v1 — three-axis two-phase search.
+// Rubik's Cube solver v2 — three-axis two-phase search + inverse state.
 //
 // Strategy (all deterministic, budgeted by search-node count, never by clock):
 //   1. Bank a guaranteed solution with the two-phase solver's first answer
@@ -8,10 +8,16 @@
 //      the shortest solution found. Different axes give the two-phase search
 //      different trees, and the minimum across axes is consistently 1-3 moves
 //      shorter than the single-axis answer.
-//   3. Every candidate is verified by replaying it on the original cube
+//   3. Inverse state (min2phase's second delta): apply the banked fallback
+//      solution to a solved cube to get the inverse position C^-1, and run
+//      the same three-axis search on it at a smaller node budget. A solution
+//      T of C^-1 maps back to a solution T^-1 of C, and the inverse search
+//      tree differs, so it sometimes finds a shorter answer the original
+//      search misses (measured: i006 20->19, i010 20->17 on practice).
+//   4. Every candidate is verified by replaying it on the original cube
 //      before it is accepted; a candidate that does not solve the cube is
 //      discarded. A canonicalisation pass merges adjacent same-face moves.
-//   4. The answer written is always the shortest verified solution found
+//   5. The answer written is always the shortest verified solution found
 //      (the banked fallback at worst), so every instance is answered.
 //
 // The two-phase engine (twophase.mjs) and cubie model (cube.mjs) are the
@@ -21,10 +27,12 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Cube, moveName } from './cube.mjs';
 import { initTables, solve } from './twophase.mjs';
-import { ROTATIONS, rotationData, conjString, mapMovesBack } from './rotations.mjs';
+import { ROTATIONS, rotationData, conjString, mapMovesBack, invertMoves } from './rotations.mjs';
 
 /** Node budget spent on each rotated-frame search (fixed count, deterministic). */
 const NODES_PER_AXIS = 12000000;
+/** Node budget spent on each rotated-frame search of the inverse state. */
+const NODES_PER_AXIS_INVERSE = 4000000;
 /** Longest solution the improvement search may return. */
 const IMPROVE_MAX_LENGTH = 21;
 /** Longest solution the banked fallback search may return. */
@@ -73,7 +81,10 @@ function solveCube(facelets, axes) {
     best = moves;
   };
   // 1. Bank the fallback first: the reference solver's first answer (<=22).
-  consider(solve(cube, { maxLength: FALLBACK_MAX_LENGTH, first: true }).moves);
+  // Keep the fallback moves: applying them to a solved cube gives the
+  // inverse position C^-1, which step 3 searches.
+  const fallback = solve(cube, { maxLength: FALLBACK_MAX_LENGTH, first: true }).moves;
+  consider(fallback);
   // 2. Improve: one deep search per axis, keeping the shortest verified answer.
   for (const d of axes) {
     const rotated = Cube.fromFacelets(conjString(facelets, d));
@@ -84,6 +95,21 @@ function solveCube(facelets, axes) {
       first: false,
     }).moves;
     if (found !== null) consider(mapMovesBack(found, d));
+  }
+  // 3. Inverse state: search C^-1 in the same three frames at a smaller
+  // budget; a solution T of C^-1 maps back to T^-1, a solution of C.
+  if (fallback !== null) {
+    const invFacelets = new Cube().apply(fallback).toFacelets();
+    for (const d of axes) {
+      const rotated = Cube.fromFacelets(conjString(invFacelets, d));
+      if (rotated === null) continue;
+      const found = solve(rotated, {
+        maxLength: IMPROVE_MAX_LENGTH,
+        nodes: NODES_PER_AXIS_INVERSE,
+        first: false,
+      }).moves;
+      if (found !== null) consider(invertMoves(mapMovesBack(found, d)));
+    }
   }
   if (best === null) return null;
   // 3. Canonicalise (merge adjacent same-face moves) if it shortens, verified.
