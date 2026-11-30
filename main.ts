@@ -1,4 +1,5 @@
-// Rubik's Cube solver v2 — three-axis two-phase search + inverse state.
+// Rubik's Cube solver v3 — three-axis two-phase search + inverse state +
+// adaptive tail.
 //
 // Strategy (all deterministic, budgeted by search-node count, never by clock):
 //   1. Bank a guaranteed solution with the two-phase solver's first answer
@@ -14,10 +15,16 @@
 //      T of C^-1 maps back to a solution T^-1 of C, and the inverse search
 //      tree differs, so it sometimes finds a shorter answer the original
 //      search misses (measured: i006 20->19, i010 20->17 on practice).
-//   4. Every candidate is verified by replaying it on the original cube
+//   4. Adaptive tail: only a cube still at 20 moves after steps 1-3 gets
+//      one extra inverse search per axis at a larger node budget, stopping
+//      at the first axis that yields a 19 (first:true, maxLength 19). The
+//      tail costs nothing on cubes that already improved, and it is the
+//      only two-phase variant measured to move the worst cubes at all
+//      (i006/i007 20->19 on practice).
+//   5. Every candidate is verified by replaying it on the original cube
 //      before it is accepted; a candidate that does not solve the cube is
 //      discarded. A canonicalisation pass merges adjacent same-face moves.
-//   5. The answer written is always the shortest verified solution found
+//   6. The answer written is always the shortest verified solution found
 //      (the banked fallback at worst), so every instance is answered.
 //
 // The two-phase engine (twophase.mjs) and cubie model (cube.mjs) are the
@@ -32,7 +39,13 @@ import { ROTATIONS, rotationData, conjString, mapMovesBack, invertMoves } from '
 /** Node budget spent on each rotated-frame search (fixed count, deterministic). */
 const NODES_PER_AXIS = 12000000;
 /** Node budget spent on each rotated-frame search of the inverse state. */
-const NODES_PER_AXIS_INVERSE = 4000000;
+const NODES_PER_AXIS_INVERSE = 8000000;
+/** Node budget per axis for the adaptive tail's extra inverse search. */
+const TAIL_NODES_PER_AXIS_INVERSE = 20000000;
+/** Longest solution the tail search may return (a 19 beats a 20). */
+const TAIL_MAX_LENGTH = 19;
+/** The tail runs only on cubes still stuck at this length after the base search. */
+const TAIL_TRIGGER_LENGTH = 20;
 /** Longest solution the improvement search may return. */
 const IMPROVE_MAX_LENGTH = 21;
 /** Longest solution the banked fallback search may return. */
@@ -98,8 +111,9 @@ function solveCube(facelets, axes) {
   }
   // 3. Inverse state: search C^-1 in the same three frames at a smaller
   // budget; a solution T of C^-1 maps back to T^-1, a solution of C.
+  let invFacelets = null;
   if (fallback !== null) {
-    const invFacelets = new Cube().apply(fallback).toFacelets();
+    invFacelets = new Cube().apply(fallback).toFacelets();
     for (const d of axes) {
       const rotated = Cube.fromFacelets(conjString(invFacelets, d));
       if (rotated === null) continue;
@@ -111,8 +125,25 @@ function solveCube(facelets, axes) {
       if (found !== null) consider(invertMoves(mapMovesBack(found, d)));
     }
   }
+  // 4. Adaptive tail: only a cube still at 20 moves after the base search
+  // gets one extra inverse search per axis at a larger budget, stopping at
+  // the first axis that yields a 19. Every hit goes through consider(),
+  // so only replay-verified improvements are kept.
+  if (fallback !== null && invFacelets !== null && best !== null && best.length === TAIL_TRIGGER_LENGTH) {
+    for (const d of axes) {
+      if (best.length < TAIL_TRIGGER_LENGTH) break;
+      const rotated = Cube.fromFacelets(conjString(invFacelets, d));
+      if (rotated === null) continue;
+      const found = solve(rotated, {
+        maxLength: TAIL_MAX_LENGTH,
+        nodes: TAIL_NODES_PER_AXIS_INVERSE,
+        first: true,
+      }).moves;
+      if (found !== null) consider(invertMoves(mapMovesBack(found, d)));
+    }
+  }
   if (best === null) return null;
-  // 3. Canonicalise (merge adjacent same-face moves) if it shortens, verified.
+  // 5. Canonicalise (merge adjacent same-face moves) if it shortens, verified.
   const short = canonicalise(best);
   if (short.length < best.length && cube.clone().apply(short).isSolved()) return short;
   return best;
